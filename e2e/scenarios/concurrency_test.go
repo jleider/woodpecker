@@ -19,6 +19,7 @@ package scenarios
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -166,4 +167,86 @@ func maxConcurrent(intervals []wfInterval) int {
 		}
 	}
 	return best
+}
+
+// TestWorkflowConcurrencyPerAgent leaves slots for light workflows while a
+// third heavy workflow waits for one of the two agents to become available.
+func TestWorkflowConcurrencyPerAgent(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker/heavy.yaml", Data: []byte(`
+skip_clone: true
+concurrency:
+  per_agent: 1
+steps:
+  - name: build
+    image: dummy
+    commands:
+      - echo building
+    environment:
+      SLEEP: "2s"
+`)},
+		{Name: ".woodpecker/light.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: lint
+    image: dummy
+    commands:
+      - echo linting
+`)},
+	})
+	for _, name := range []string{"first", "second"} {
+		agent := setup.StartAgent(t, env.GRPCAddr, setup.WithHostname(name), setup.WithCapacity(3))
+		setup.WaitForAgentRegistered(t, env.Store, agent)
+	}
+	setup.WaitForWorkersReady(t, env.Queue, 6)
+	env.Queue.Pause()
+
+	var created []*model.Pipeline
+	for i := range 3 {
+		draft := env.DummyPipeline(model.EventPush)
+		draft.Commit = fmt.Sprintf("deadbeef%d", i)
+		p, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, draft)
+		require.NoError(t, err)
+		require.NotNil(t, p)
+		created = append(created, p)
+	}
+	require.Eventually(t, func() bool {
+		return env.Queue.Info(t.Context()).Stats.Pending == 6
+	}, 5*time.Second, 20*time.Millisecond)
+	env.Queue.Resume()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		agents := make(map[int64]struct{})
+		pending, running := 0, 0
+		lightStarted := false
+		for _, p := range created {
+			workflows, err := env.Store.WorkflowGetTree(p)
+			require.NoError(c, err)
+			for _, wf := range workflows {
+				switch wf.Name {
+				case "heavy":
+					switch wf.State {
+					case model.StatusPending:
+						pending++
+					case model.StatusRunning:
+						running++
+						assert.NotZero(c, wf.AgentID)
+						agents[wf.AgentID] = struct{}{}
+					}
+				case "light":
+					lightStarted = lightStarted || wf.Started != 0
+				}
+			}
+		}
+		assert.Equal(c, 2, running)
+		assert.Len(c, agents, 2)
+		assert.Equal(c, 1, pending)
+		assert.True(c, lightStarted)
+		assert.Equal(c, 1, env.Queue.Info(t.Context()).Stats.Pending)
+	}, 5*time.Second, 20*time.Millisecond)
+
+	for _, p := range created {
+		finished := setup.WaitForPipeline(t, env.Store, p.ID)
+		assert.Equal(t, model.StatusSuccess, finished.Status)
+	}
 }
