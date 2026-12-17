@@ -82,23 +82,23 @@ func TestQueuePipelineCreated(t *testing.T) {
 	repo := &model.Repo{ID: 7}
 	item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "build"}}
 
-	runOnce := func(t *testing.T, pipeline *model.Pipeline) *model.Task {
-		t.Helper()
-		tasks, err := pipelineTasks(repo, nil, pipeline, []*builder.Item{item})
+	t.Run("inherits the pipeline creation time", func(t *testing.T) {
+		tasks, err := pipelineTasks(repo, nil, &model.Pipeline{ID: 42, Created: 1700000000}, []*builder.Item{item})
 		require.NoError(t, err)
 		require.Len(t, tasks, 1)
-		return tasks[0]
-	}
-
-	t.Run("inherits the pipeline creation time", func(t *testing.T) {
-		task := runOnce(t, &model.Pipeline{ID: 42, Created: 1700000000})
-		assert.Equal(t, int64(1700000000), task.Created)
+		assert.Equal(t, int64(1700000000), tasks[0].Created)
 	})
 
 	t.Run("falls back to now when the pipeline has no creation time", func(t *testing.T) {
 		before := time.Now().Unix()
-		task := runOnce(t, &model.Pipeline{ID: 42})
-		assert.GreaterOrEqual(t, task.Created, before)
+		tasks, err := pipelineTasks(repo, nil, &model.Pipeline{ID: 42}, []*builder.Item{
+			item,
+			{Workflow: &builder.Workflow{ID: 2, Name: "deploy"}},
+		})
+		require.NoError(t, err)
+		require.Len(t, tasks, 2)
+		assert.GreaterOrEqual(t, tasks[0].Created, before)
+		assert.Equal(t, tasks[0].Created, tasks[1].Created)
 	})
 }
 

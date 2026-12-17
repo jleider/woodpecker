@@ -28,6 +28,12 @@ import (
 // pipelineTasks builds the queue tasks for a pipeline's workflow items.
 // Enqueuing happens via the scheduler (see scheduler.StartPipeline).
 func pipelineTasks(repo *model.Repo, org *model.Org, activePipeline *model.Pipeline, pipelineItems []*builder.Item) ([]*model.Task, error) {
+	// All workflows in a pipeline must share the same ordering key.
+	created := activePipeline.Created
+	if created == 0 {
+		created = time.Now().Unix()
+	}
+
 	var tasks []*model.Task
 	for _, item := range pipelineItems {
 		task := &model.Task{
@@ -37,12 +43,7 @@ func pipelineTasks(repo *model.Repo, org *model.Org, activePipeline *model.Pipel
 			Labels:     make(map[string]string),
 			PipelineID: activePipeline.ID,
 			RepoID:     repo.ID,
-			Created:    activePipeline.Created,
-		}
-		// fall back to the current time if the pipeline has no creation
-		// timestamp, so the queue always has a defined ordering key.
-		if task.Created == 0 {
-			task.Created = time.Now().Unix()
+			Created:    created,
 		}
 		maps.Copy(task.Labels, item.Labels)
 		err := task.ApplyLabelsFromRepo(repo)
