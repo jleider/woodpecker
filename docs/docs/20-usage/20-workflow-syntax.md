@@ -266,7 +266,7 @@ when:
 The branch matching is done using [doublestar](https://github.com/bmatcuk/doublestar/#usage), note that a pattern starting with `*` should be put between quotes and a literal `/` needs to be escaped. A few examples:
 
 - `*\\/*` to match patterns with exactly 1 `/`
-- `*\\/**` to match patters with at least 1 `/`
+- `*\\/**` to match patterns with at least 1 `/`
 - `*` to match patterns without `/`
 - `**` to match everything
 
@@ -821,7 +821,7 @@ depends_on:
 
 ## `concurrency`
 
-By default, workflows run in parallel. See the [Concurrency section](./25-workflows.md#concurrency) for instructions on how to limit parallel execution of workflows.
+By default, workflows run in parallel. See the [Concurrency section](./25-workflows.md#concurrency) for instructions on how to limit parallel execution of workflows, across all agents or on each agent.
 
 ## Advanced network options for steps
 
